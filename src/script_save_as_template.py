@@ -8,7 +8,7 @@ import scriptengine  # type: ignore
 
 from communication_import_export import remove_tracked_communication_devices
 from device_tree_import_export import remove_tracked_device_tree_devices
-from entrypoint import find_application, find_communication, get_device_entrypoints, get_src_folder
+from entrypoint import find_applications, find_communication, get_device_entrypoints, get_src_folder
 from import_export import *
 from project_template import find_template_paths_and_versions, generate_template_path
 from util import *
@@ -48,8 +48,8 @@ try:
     template_project = scriptengine.projects.get_by_path(new_template_path)
 
     for device_obj in get_device_entrypoints(template_project):
-        application = find_application(device_obj)
-        remove_tracked_objects(application.get_children())
+        for application in find_applications(device_obj):
+            remove_tracked_objects(application.get_children())
         communication = find_communication(device_obj)
         if communication is not None:
             remove_tracked_communication_devices(communication)

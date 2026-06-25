@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Application and Communication entrypoint discovery now supports both English and Russian node names (`Application`/`Приложение`, `Communication`/`Коммуникация`).
+- Application discovery no longer relies on the node being literally named `Application`: it now also detects renamed application roots via marker children (`Task Configuration` or `Library Manager`).
+- Import now resolves methods/actions/transitions/properties from nested organisational folders under a POU, so legacy exports like `Diagnostics\Diagnostics.Get*.st` import to the owning POU instead of failing with "<name> should have been created".
+- Import now processes files before subfolders in each directory, so root POUs are created before nested member files such as `Diagnostics\Portal.Get*.st`.
+- Devices with multiple Applications are now supported in both `Export To Files` and `Import From Files`, including Applications nested at any depth under the device tree. Single-Application exports keep the legacy `<device>/application` layout; multi-Application exports now use `<device>/applications/<path-to-application>/...`.
 - Visualisations export as `<name>.vis.xml`. Earlier versions wrote `<name>.xml`, which silently collided with any POU of the same name (a `Main` program plus a `Main` visualisation is common). Old plain `.xml` exports still import correctly; re-exporting once migrates the tracked files.
 - Visualisation service objects (visualisation manager and related service GUIDs) are recognised and no longer exported.
 - `Export To Files` writes the export into a sibling folder named `<project_name>.codescribe_staging` and only swaps it into place once the export completes. Earlier versions deleted the target folder up front, so a locked folder (an open Explorer window, IDE, git client or antivirus) aborted the export immediately and a mid-export crash left the on-disk copy destroyed. If the target folder is locked and cannot be swapped, the staged files are synced into it instead and the export still succeeds; if that also fails, the error dialog reports the staging folder path, so the completed export is preserved.

@@ -94,6 +94,30 @@ def open_utf8(path, mode):
     return io.open(path, mode, encoding="utf-8")
 
 
+def read_text_with_fallback(path):
+    """
+    Read text files that may come from legacy non-UTF8 exports/editors.
+    Prefer UTF-8, then fall back to Windows code pages used by older setups.
+    """
+    with open(path, "rb") as f:
+        raw = f.read()
+
+    decode_errors = []
+    for encoding in ["utf-8-sig", "utf-8", "mbcs", "cp1251"]:
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError as e:
+            decode_errors.append(str(e))
+
+    raise UnicodeDecodeError(
+        "utf-8",
+        raw,
+        0,
+        1,
+        "Unable to decode text file " + path + ". Tried utf-8-sig, utf-8, mbcs, cp1251. Last errors: " + "; ".join(decode_errors),
+    )
+
+
 def print_python_version():
     print("Python version: " + sys.version)
 

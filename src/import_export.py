@@ -22,17 +22,13 @@ def write_st_decl_only(obj, f):
     f.write(obj.textual_declaration.text)
 
 
-def import_st(f, obj):
-    f.seek(0)
-    content = f.read()
+def import_st(content, obj):
     declaration, implementation = content.split(IMPLEMENTATION_DELIMITER_SPLIT)
     obj.textual_declaration.replace(declaration.strip() + "\n")
     obj.textual_implementation.replace(implementation.strip() + "\n")
 
 
-def import_st_decl_only(f, obj):
-    f.seek(0)
-    content = f.read()
+def import_st_decl_only(content, obj):
     obj.textual_declaration.replace(content.strip() + "\n")
 
 
@@ -80,18 +76,32 @@ def read_native(f, obj):
 
 def export_folder(child_obj, parent_obj, parent_folder_path, export_child_fn):
     child_obj_folder = os.path.join(parent_folder_path, child_obj.get_name())
-    os.mkdir(child_obj_folder)
+    if os.path.exists(child_obj_folder):
+        if not os.path.isdir(child_obj_folder):
+            raise ValueError("Export path exists and is not a folder: " + child_obj_folder)
+    else:
+        os.mkdir(child_obj_folder)
     for c in child_obj.get_children():
         export_child_fn(c, child_obj, child_obj_folder)
 
 
 def import_folder(child, dir_path, dir_parent_obj, import_dir_fn):
-    dir_parent_obj.create_folder(child)
+    created = False
+    try:
+        dir_parent_obj.create_folder(child)
+        created = True
+    except Exception as create_error:
+        # Re-import after a partial failure can leave the folder in place already.
+        existing = first_of_type_or_none(dir_parent_obj.find(child), ObjectType.FOLDER)
+        if existing is None:
+            raise ValueError("Failed to create folder " + child + ": " + repr(create_error))
     folder_obj = first_of_type_or_error(
         dir_parent_obj.find(child),
         ObjectType.FOLDER,
         "Folder of name " + child + " should have been created, but cannot be found",
     )
+    if created:
+        print("Created folder " + child)
     import_dir_fn(os.path.join(dir_path, child), folder_obj)
 
 
@@ -109,8 +119,7 @@ def export_pou(child_obj, parent_obj, parent_folder_path, export_child_fn):
 def import_pou_st(child, dir_path, dir_parent_obj, import_dir_fn):
     filename, _ = os.path.splitext(child)
     pou_obj = dir_parent_obj.create_pou(filename)
-    with open_utf8(os.path.join(dir_path, child), "r") as f:
-        import_st(f, pou_obj)
+    import_st(read_text_with_fallback(os.path.join(dir_path, child)), pou_obj)
 
 
 def export_gvl(child_obj, parent_obj, parent_folder_path, export_child_fn):
@@ -156,8 +165,7 @@ def import_gvl(child, dir_path, dir_parent_obj, import_dir_fn):
     else:
         imported_obj = dir_parent_obj.create_gvl(name)
 
-    with open_utf8(os.path.join(dir_path, child), "r") as f:
-        import_st_decl_only(f, imported_obj)
+    import_st_decl_only(read_text_with_fallback(os.path.join(dir_path, child)), imported_obj)
 
 
 def export_native(child_obj, parent_obj, parent_folder_path, export_child_fn):
@@ -186,23 +194,21 @@ def export_dut(child_obj, parent_obj, parent_folder_path, export_child_fn):
 def import_dut(child, dir_path, dir_parent_obj, import_dir_fn):
     filename, _ = os.path.splitext(child)
     dut_obj = dir_parent_obj.create_dut(filename)
-    with open_utf8(os.path.join(dir_path, child), "r") as f:
-        f.seek(0)
-        # Normalize trailing whitespace the same way import_st does, so that
-        # export -> import -> export round-trips are byte-identical.
-        dut_obj.textual_declaration.replace(f.read().strip() + u"\n")
+    content = read_text_with_fallback(os.path.join(dir_path, child))
+    # Normalize trailing whitespace the same way import_st does, so that
+    # export -> import -> export round-trips are byte-identical.
+    dut_obj.textual_declaration.replace(content.strip() + u"\n")
 
 
 def export_method(child_obj, parent_obj, parent_folder_path, export_child_fn):
+    owner_name = _get_owner_pou_name(parent_obj)
     if child_obj.has_textual_implementation:
-        with open_utf8(
-            os.path.join(parent_folder_path, parent_obj.get_name() + "." + child_obj.get_name() + ".st"), "w"
-        ) as f:
+        with open_utf8(os.path.join(parent_folder_path, owner_name + "." + child_obj.get_name() + ".st"), "w") as f:
             write_st(child_obj, f)
     else:
         write_native(
             child_obj,
-            os.path.join(parent_folder_path, parent_obj.get_name() + "." + child_obj.get_name() + ".xml"),
+            os.path.join(parent_folder_path, owner_name + "." + child_obj.get_name() + ".xml"),
             recursive=False,
         )
 
@@ -210,23 +216,21 @@ def export_method(child_obj, parent_obj, parent_folder_path, export_child_fn):
 def import_method_st(child, dir_path, dir_parent_obj, import_dir_fn):
     full_path = os.path.join(dir_path, child)
     filename, _ = os.path.splitext(child)
-    parent_name, method_name = filename.split(".")
-    parent_obj = first_of_type_or_error(
-        dir_parent_obj.find(parent_name),
-        ObjectType.POU,
-        parent_name + " should have been created, but cannot be found",
+    parent_name, method_name = filename.split(".", 1)
+    owner_pou = _find_parent_pou_for_member(
+        dir_parent_obj, parent_name, parent_name + " should have been created, but cannot be found"
     )
+    parent_obj = _resolve_member_container(dir_parent_obj, owner_pou, "create_method")
 
     method_obj = parent_obj.create_method(method_name)
-    with open_utf8(full_path, "r") as f:
-        import_st(f, method_obj)
+    import_st(read_text_with_fallback(full_path), method_obj)
 
 
 def _export_member_st_or_xml(child_obj, parent_obj, parent_folder_path, st_suffix):
     # Actions and Transitions have no textual declaration - the on-disk format is the
     # implementation text alone, with the kind encoded in the filename (.action.st / .transition.st)
     # so import dispatch is deterministic.
-    base = os.path.join(parent_folder_path, parent_obj.get_name() + "." + child_obj.get_name())
+    base = os.path.join(parent_folder_path, _get_owner_pou_name(parent_obj) + "." + child_obj.get_name())
     if child_obj.has_textual_implementation:
         with open_utf8(base + st_suffix + ".st", "w") as f:
             f.write(child_obj.textual_implementation.text)
@@ -242,20 +246,19 @@ def export_transition(child_obj, parent_obj, parent_folder_path, export_child_fn
     _export_member_st_or_xml(child_obj, parent_obj, parent_folder_path, ".transition")
 
 
-def _import_member_st(child, dir_path, dir_parent_obj, st_suffix, create_fn):
+def _import_member_st(child, dir_path, dir_parent_obj, st_suffix, create_fn, create_attr_name):
     full_path = os.path.join(dir_path, child)
     filename, _ = os.path.splitext(child)
     filename = filename[: -len(st_suffix)]
-    parent_name, child_name = filename.split(".")
-    parent_obj = first_of_type_or_error(
-        dir_parent_obj.find(parent_name),
-        ObjectType.POU,
-        parent_name + " should have been created, but cannot be found",
+    parent_name, child_name = filename.split(".", 1)
+    owner_pou = _find_parent_pou_for_member(
+        dir_parent_obj, parent_name, parent_name + " should have been created, but cannot be found"
     )
+    parent_obj = _resolve_member_container(dir_parent_obj, owner_pou, create_attr_name)
 
     new_obj = create_fn(parent_obj, child_name)
-    with open_utf8(full_path, "r") as f:
-        new_obj.textual_implementation.replace(f.read().strip() + u"\n")
+    content = read_text_with_fallback(full_path)
+    new_obj.textual_implementation.replace(content.strip() + u"\n")
 
 
 def import_action_st(child, dir_path, dir_parent_obj, import_dir_fn):
@@ -267,6 +270,7 @@ def import_action_st(child, dir_path, dir_parent_obj, import_dir_fn):
         dir_parent_obj,
         ".action",
         lambda parent, name: parent.create_action(name, scriptengine.ImplementationLanguages.st),
+        "create_action",
     )
 
 
@@ -277,13 +281,14 @@ def import_transition_st(child, dir_path, dir_parent_obj, import_dir_fn):
         dir_parent_obj,
         ".transition",
         lambda parent, name: parent.create_transition(name, scriptengine.ImplementationLanguages.st),
+        "create_transition",
     )
 
 
 def export_sub_pou(child_obj, parent_obj, parent_folder_path, export_child_fn):
     write_native(
         child_obj,
-        os.path.join(parent_folder_path, parent_obj.get_name() + "." + child_obj.get_name() + ".xml"),
+        os.path.join(parent_folder_path, _get_owner_pou_name(parent_obj) + "." + child_obj.get_name() + ".xml"),
         recursive=True,
     )
 
@@ -291,14 +296,79 @@ def export_sub_pou(child_obj, parent_obj, parent_folder_path, export_child_fn):
 def import_sub_pou(child, dir_path, dir_parent_obj, import_dir_fn):
     full_path = os.path.join(dir_path, child)
     filename, _ = os.path.splitext(child)
-    parent_name = filename.split(".")[0]
-    parent_obj = first_of_type_or_error(
-        dir_parent_obj.find(parent_name),
-        ObjectType.POU,
-        parent_name + " should have been created, but cannot be found",
+    parent_name = filename.split(".", 1)[0]
+    owner_pou = _find_parent_pou_for_member(
+        dir_parent_obj, parent_name, parent_name + " should have been created, but cannot be found"
     )
+    parent_obj = _resolve_member_container(dir_parent_obj, owner_pou, "import_native")
 
     parent_obj.import_native(full_path)
+
+
+def _get_owner_pou_name(obj):
+    current = obj
+    while current is not None:
+        if hasattr(current, "type") and get_object_type(current) == ObjectType.POU:
+            return current.get_name()
+        current = getattr(current, "parent", None)
+    return obj.get_name()
+
+
+def _find_parent_pou_for_member(dir_parent_obj, parent_name, err):
+    found = first_of_type_or_none(dir_parent_obj.find(parent_name), ObjectType.POU)
+    if found is not None:
+        return found
+
+    if hasattr(dir_parent_obj, "find"):
+        try:
+            found = first_of_type_or_none(dir_parent_obj.find(parent_name, recursive=True), ObjectType.POU)
+            if found is not None:
+                return found
+        except TypeError:
+            pass
+
+    # Search up the tree so members placed under organisational folders can still
+    # resolve to a sibling POU declared at the application root.
+    current = getattr(dir_parent_obj, "parent", None)
+    while current is not None:
+        if hasattr(current, "find"):
+            try:
+                found = first_of_type_or_none(current.find(parent_name, recursive=True), ObjectType.POU)
+                if found is not None:
+                    return found
+            except TypeError:
+                pass
+        current = getattr(current, "parent", None)
+
+    # Legacy exports can place member files inside organisational folders under the
+    # owning POU while still encoding the POU name in the file prefix.
+    current = dir_parent_obj
+    while current is not None:
+        if hasattr(current, "type") and get_object_type(current) == ObjectType.POU:
+            return current
+        current = getattr(current, "parent", None)
+
+    raise ValueError(err)
+
+
+def _belongs_to_owner_pou(obj, owner_pou):
+    current = obj
+    while current is not None:
+        if current == owner_pou:
+            return True
+        current = getattr(current, "parent", None)
+    return False
+
+
+def _resolve_member_container(dir_parent_obj, owner_pou, required_attr):
+    current = dir_parent_obj
+    while current is not None:
+        if _belongs_to_owner_pou(current, owner_pou) and hasattr(current, required_attr):
+            return current
+        if current == owner_pou:
+            break
+        current = getattr(current, "parent", None)
+    return owner_pou
 
 
 OBJECT_TYPE_TO_EXPORT_FUNCTION = {

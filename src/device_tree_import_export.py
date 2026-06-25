@@ -37,7 +37,7 @@ def _contains_task_configuration(root_obj):
     return False
 
 
-def export_device_tree_siblings(device_obj, device_folder, application, communication):
+def export_device_tree_siblings(device_obj, device_folder, communication):
     """
     Export device-tree devices that sit next to Plc Logic as direct children of the PLC device
     (Ethernet, Modbus, fieldbus). Each one is written as a single native recursive xml file under

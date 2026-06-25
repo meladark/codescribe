@@ -3,9 +3,8 @@ Needs to be run as administrator!
 Use install.bat: Right click -> "Run as administrator"
 """
 
-import ctypes
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 from typing import TypeVar
 
@@ -137,11 +136,40 @@ def copy_config_json(repo_config: Path, config_destination: Path):
     print_ok(f"SUCCESS: config written to {config_destination}")
 
 
+def _move_existing_path_to_backup(path: Path):
+    print_warning(f"WARNING: existing path found at {path}")
+    for i in range(100):
+        backup_path = path.parent / f"{path.name}.backup_{i}"
+        if backup_path.exists():
+            continue
+        shutil.move(str(path), str(backup_path))
+        print_ok(f"Moved existing path to {backup_path}")
+        return
+    print_fail(f"ERROR: could not backup existing path {path}. Too many backups.")
+    exit(0)
+
+
 def symlink_install_repo_folder(repo: Path, destination: Path):
     symlink_folder = destination / "codescribe"
-    kdll = ctypes.windll.LoadLibrary("kernel32.dll")
-    flag_is_a_directory = 1
-    kdll.CreateSymbolicLinkW(str(symlink_folder), str(repo), flag_is_a_directory)
+
+    if symlink_folder.exists() or symlink_folder.is_symlink():
+        if symlink_folder.is_symlink():
+            symlink_folder.unlink()
+            print_ok(f"Removed existing symlink: {symlink_folder}")
+        else:
+            _move_existing_path_to_backup(symlink_folder)
+
+    try:
+        symlink_folder.symlink_to(repo, target_is_directory=True)
+    except Exception as e:
+        print_fail(f"ERROR creating symlink {symlink_folder} -> {repo}: {e}")
+        exit(0)
+
+    if not symlink_folder.is_symlink():
+        print_fail(f"ERROR: expected symlink at {symlink_folder}, but it was not created.")
+        exit(0)
+
+    print_ok(f"SUCCESS: symlink points to {repo}")
 
 
 if __name__ == "__main__":

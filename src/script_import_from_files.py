@@ -24,8 +24,7 @@ try:
     else:
         print("Import cancelled.")
 except Exception as e:
-    print(e)
-    ui_error_with_traceback("Import From Files failed!")
-    raise e
+    print(repr(e))
+    ui_error_with_traceback("Import From Files failed!\n\nError: " + repr(e))
 
 print("Done!")

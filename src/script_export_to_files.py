@@ -7,7 +7,14 @@ import scriptengine  # type: ignore
 
 from communication_import_export import export_communication
 from device_tree_import_export import export_device_tree_siblings
-from entrypoint import find_application, find_communication, get_device_entrypoints, get_src_folder
+from entrypoint import (
+    APPLICATIONS_FOLDER_NAME,
+    APPLICATION_FOLDER_NAME,
+    find_applications_with_paths,
+    find_communication,
+    get_device_entrypoints,
+    get_src_folder,
+)
 from import_export import OBJECT_TYPE_TO_EXPORT_FUNCTION, write_native
 from object_type import ObjectType, get_object_type
 from util import *
@@ -52,24 +59,32 @@ try:
         device_folder = os.path.join(staging_folder, device_obj.get_name())
         os.mkdir(device_folder)
 
-        application = find_application(device_obj)
-        application_folder = os.path.join(device_folder, "application")
-        os.mkdir(application_folder)
-
-        for child_obj in application.get_children():
-            export_child(child_obj, application, application_folder)
+        applications_with_paths = find_applications_with_paths(device_obj)
+        if len(applications_with_paths) == 1:
+            application_obj, _ = applications_with_paths[0]
+            application_folder = os.path.join(device_folder, APPLICATION_FOLDER_NAME)
+            os.mkdir(application_folder)
+            for child_obj in application_obj.get_children():
+                export_child(child_obj, application_obj, application_folder)
+        else:
+            applications_folder = os.path.join(device_folder, APPLICATIONS_FOLDER_NAME)
+            os.mkdir(applications_folder)
+            for application_obj, application_path in applications_with_paths:
+                application_folder = os.path.join(applications_folder, *application_path)
+                os.makedirs(application_folder)
+                for child_obj in application_obj.get_children():
+                    export_child(child_obj, application_obj, application_folder)
 
         communication = find_communication(device_obj)
         if communication is not None:
             export_communication(communication, device_folder)
 
-        export_device_tree_siblings(device_obj, device_folder, application, communication)
+        export_device_tree_siblings(device_obj, device_folder, communication)
 
     finalize_export_folder(src_folder, staging_folder)
 except Exception as e:
-    print(e)
-    ui_error_with_traceback("Export To Files failed!")
-    raise e
+    print(repr(e))
+    ui_error_with_traceback("Export To Files failed!\n\nError: " + repr(e))
 
 print("Done!")
 ui_info("Export To Files complete.\n\nWrote: " + src_folder)

@@ -65,6 +65,15 @@ Visualisations export as `<name>.vis.xml`, so a `Main` visualisation cannot coll
 
 Exports made with older versions of CODESCRIBE use different filenames for some of these objects; they still import correctly, and re-exporting once migrates the tracked files. See [CHANGELOG.md](CHANGELOG.md) for the details.
 
+Application export layout:
+
+- Devices with one Application use the legacy folder: `<device>/application/...`
+- Devices with multiple Applications use: `<device>/applications/<path-to-application>/...`
+
+`<path-to-application>` is the full object path from the device node to that Application entrypoint, so renamed and deeply nested Application trees round-trip correctly.
+
+Application discovery supports both English and Russian node names (`Application`, `Приложение`) and also detects renamed application roots by structure (for example via `Task Configuration` / `Library Manager` children), so the node does not need to be literally named `Application`.
+
 ## Export Lib To Files
 
 Library projects keep their POUs, DUTs, GVLs and folders directly under the project root rather than under a Device, so `Export To Files` (which walks device entrypoints) exports nothing for them. `Export Lib To Files` walks the project root instead and writes the same on-disk format as `Export To Files`, without the device and application folder levels. Service objects (Library Manager, Project Information, Project Settings, and the Task/Symbol/Visualization/Alarm/Recipe manager objects) are skipped.
@@ -90,8 +99,9 @@ Exporting communication devices has been hardcoded to create folders for top-lev
 **If this functionality is causing you problems, it can be disabled by adding a folder with the name `_NO_EXPORT` directly under `Communication`.** You can then still rely on your project template to carry your communication configurations.
 
 Devices that have no `Communication` object at all are also supported. The communication step is skipped for that device and no `communication` folder is created in the export.
+Communication discovery supports both English and Russian node names (`Communication`, `Коммуникация`).
 
-A second layout is also supported: on standard CODESYS hardware, Ethernet, Modbus and fieldbus devices often sit in the device tree as direct children of the PLC device, next to `Plc Logic`, rather than under a `Communication` node. These device-tree siblings are exported to `<device>/devices/<name>.xml` using a native recursive export, one file per top-level device. Children that contain an `Application` (for example the SafetyPLC and StandardPLC of a compound safety project) are excluded, as they are already exported through their own device entrypoint.
+A second layout is also supported: on standard CODESYS hardware, Ethernet, Modbus and fieldbus devices often sit in the device tree as direct children of the PLC device, next to `Plc Logic`, rather than under a `Communication` node. These device-tree siblings are exported to `<device>/devices/<name>.xml` using a native recursive export, one file per top-level device. Children that contain Applications (for example the SafetyPLC and StandardPLC of a compound safety project) are excluded, as they are already exported through their own device entrypoint.
 
 On import, each tracked device is removed and recreated from its exported xml. Devices fixed by the device package (for example `Local_IO` and `HMI` on IFM hardware) cannot be removed; they are skipped with a message and their configuration is carried by the project template instead.
 
